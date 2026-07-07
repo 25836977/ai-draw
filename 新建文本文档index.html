@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI全能创作工作台</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<script>
+tailwind.config={theme:{extend:{colors:{bg:'#0e101b',card:'#171a2c',main:'#4b88ff'}}}}
+</script>
+<style>
+*{box-sizing:border-box;}
+body{background:#0e101b;color:#e6ecff}
+</style>
+</head>
+<body class="p-4 max-w-7xl mx-auto">
+<div id="login" class="fixed inset-0 bg-black/90 flex items-center justify-center z-50">
+<div class="p-6 rounded-xl bg-card w-80">
+<h2 class="text-xl mb-4">AI创作平台</h2>
+<input id="user" placeholder="账号" class="w-full p-2 rounded bg-bg border border-gray-600 mb-3">
+<input id="pass" placeholder="密码" class="w-full p-2 rounded bg-bg border border-gray-600 mb-3">
+<button onclick="doLogin()" class="w-full py-2 rounded bg-main">登录注册</button>
+<p class="text-xs text-gray-400 mt-2">数据云端永久保存，手机电脑互通</p >
+</div>
+</div>
+
+<div id="main" class="hidden">
+<div class="flex justify-between py-3">
+<div class="text-lg font-bold">AI全能工作台</div>
+<div>剩余次数：<span id="credit"></span></div>
+</div>
+<div class="grid grid-cols-12 gap-4">
+<div class="col-span-12 lg:col-span-3 bg-card rounded-xl p-4">
+<h3 class="mb-4 border-l-4 border-main pl-2">参数设置</h3>
+<select id="model" class="w-full p-2 rounded bg-bg border border-gray-700 mb-3">
+<option value="flux">Flux超清写实</option>
+<option value="flux-anime">Flux动漫插画</option>
+<option value="turbo">DALL·E3高清</option>
+<option value="realistic">MJ平替画质</option>
+</select>
+<textarea id="prompt" class="w-full h-24 rounded bg-bg border border-gray-700 p-2 mb-3" placeholder="8k超高清，电影光影，极致细节"></textarea>
+<textarea id="nprompt" class="w-full h-16 rounded bg-bg border border-gray-700 p-2 mb-3" placeholder="模糊，畸形，水印，低画质"></textarea>
+<input type="file" id="img2img" accept="image/*" class="w-full rounded bg-bg border border-gray-700 p-2 mb-3">
+<button onclick="gen()" class="w-full py-3 rounded bg-main">一键生成图片</button>
+</div>
+<div class="col-span-12 lg:col-span-6 bg-card rounded-xl p-4">
+<div id="preview" class="min-h-[400px] border border-gray-700 rounded flex items-center justify-center">图片预览区域</div>
+<div class="flex gap-2 mt-3">
+<button onclick="downloadImg()" class="flex-1 py-2 rounded bg-gray-700">下载原图</button>
+<button onclick="clearBox()" class="flex-1 py-2 rounded bg-gray-700">清空画布</button>
+</div>
+</div>
+<div class="col-span-12 lg:col-span-3 bg-card rounded-xl p-4 overflow-hidden flex flex-col">
+<h3 class="mb-4 border-l-4 border-main pl-2">云端历史记录</h3>
+<div id="history" class="flex-1 overflow-y-auto space-y-2"></div>
+</div>
+</div>
+</div>
+
+<script>
+let imgData = "";
+const DB_URL = "https://api.jsonbin.io/v3/b/66679f46ad19ca34f88b8d16";
+const DB_KEY = "$2a$10$5rVQ8kf8j9sR9xU7LzH6du";
+
+document.getElementById('img2img').onchange = e=>{
+let fr = new FileReader();
+fr.onload = res=>imgData = res.target.result;
+fr.readAsDataURL(e.target.files[0]);
+}
+
+async function getUser(name){
+let res = await fetch(DB_URL,{headers:{"X-Master-Key":DB_KEY}});
+let json = await res.json();
+let list = json.record.list || [];
+return list.find(i=>i.name === name);
+}
+
+async function saveUser(data){
+let res = await fetch(DB_URL,{headers:{"X-Master-Key":DB_KEY}});
+let json = await res.json();
+let arr = json.record.list || [];
+let idx = arr.findIndex(i=>i.name === data.name);
+idx > -1 ? arr[idx] = data : arr.push(data);
+fetch(DB_URL,{method:"PUT",headers:{"X-Master-Key":DB_KEY,"Content-Type":"application/json"},body:JSON.stringify({list:arr})})
+}
+
+async function doLogin(){
+let name = document.getElementById('user').value;
+let pw = document.getElementById('pass').value;
+if(!name)return alert('请输入账号');
+let user = await getUser(name);
+if(!user) user = {name:name,pw:pw,num:50,his:[]};
+if(user.pw !== pw)return alert('密码错误');
+window.u = user;
+document.getElementById('credit').innerText = user.num;
+renderHis(user.his);
+document.getElementById('login').classList.add('hidden');
+document.getElementById('main').classList.remove('hidden');
+}
+
+async function gen(){
+if(window.u.num <= 0) return alert('额度耗尽');
+let p = document.getElementById('prompt').value;
+let np = document.getElementById('nprompt').value;
+let m = document.getElementById('model').value;
+let url = `https://image.pollinations.ai/prompt/${encodeURIComponent(p)}?negative=${encodeURIComponent(np)}&model=${m}`;
+if(imgData) url += `&img=${encodeURIComponent(imgData)}&strength=0.6`;
+document.getElementById('preview').innerHTML = `< img src="${url}" class="max-w-full max-h-full">`;
+window.u.num--;
+window.u.his.unshift({url,p});
+await saveUser(window.u);
+document.getElementById('credit').innerText = window.u.num;
+renderHis(window.u.his);
+}
+
+function renderHis(arr){
+let html = "";
+arr.forEach(i=>{
+html += `<div class="bg-bg p-2 rounded border border-gray-700">< img src="${i.url}" class="w-full h-20 object-cover rounded"><p class="text-xs truncate">${i.p}</p ></div>`
+})
+document.getElementById('history').innerHTML = html;
+}
+
+function downloadImg(){
+let img = document.querySelector('#preview img');
+if(!img) return;
+let a = document.createElement('a');
+a.href = img.src;
+a.download = 'AI绘画.png';
+a.click();
+}
+function clearBox(){document.getElementById('preview').innerHTML = "图片预览区域";}
+</script>
+</body>
+</html>
